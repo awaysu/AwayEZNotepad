@@ -67,7 +67,7 @@ cargo test
 
 ### GitHub Actions
 
-`.github/workflows/build.yml`：fmt + clippy、Windows x86_64 / Linux x86_64 / macOS arm64 測試與 release 建置、macOS x86_64 交叉編譯；推送 `v*` tag 時建立草稿 Release。可在 repo secrets 設定 `AWEZ_GOOGLE_CLIENT_ID` / `AWEZ_GOOGLE_CLIENT_SECRET` 讓發布版本內建 Client ID。
+`.github/workflows/build.yml`：fmt + clippy、Windows x86_64 / Linux x86_64 / macOS arm64 測試與 release 建置、macOS x86_64 交叉編譯；正式安裝檔由 `scripts/` 的打包腳本在建置機產生（含簽章、公證），CI 不發佈 Release。可在 repo secrets 設定 `AWEZ_GOOGLE_CLIENT_ID` / `AWEZ_GOOGLE_CLIENT_SECRET` 讓發布版本內建 Client ID。
 
 ## 資料位置
 

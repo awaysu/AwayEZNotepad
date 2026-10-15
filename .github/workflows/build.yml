@@ -1,9 +1,10 @@
 name: build
 
+# Checks every push. Release installers (signed / notarized) are built with
+# scripts/package-*.{ps1,sh} on the build machines, not here.
 on:
   push:
     branches: [main, master]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -19,7 +20,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -59,7 +60,7 @@ jobs:
             test: false
             exe: AwayEZNotepad
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -111,7 +112,7 @@ jobs:
           cp target/${{ matrix.target }}/release/${{ matrix.exe }} dist/
           cp README.md assets/icon.png dist/
           tar -czf AwayEZNotepad-${{ matrix.name }}.tar.gz -C dist .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: AwayEZNotepad-${{ matrix.name }}
           path: |
@@ -119,17 +120,3 @@ jobs:
             AwayEZNotepad-${{ matrix.name }}.tar.gz
           if-no-files-found: error
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [lint, build]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-      - uses: softprops/action-gh-release@v2
-        with:
-          draft: true
-          files: artifacts/**/*
