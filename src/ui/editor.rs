@@ -1,0 +1,415 @@
+//! Central text editor: read-only / edit modes, line-number gutter, search
+//! highlighting, word wrap, programmatic selection for search results.
+
+use super::theme;
+use crate::app::{AwezApp, External};
+use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
+use egui::{Align, Align2, Color32, FontId, Id, Margin, RichText, TextEdit, Ui};
+
+pub const EDITOR_ID: &str = "awez_editor";
+
+/// Byte offset of the `char_idx`-th character.
+pub fn byte_index(s: &str, char_idx: usize) -> usize {
+    s.char_indices()
+        .nth(char_idx)
+        .map(|(b, _)| b)
+        .unwrap_or(s.len())
+}
+
+/// 1-based (line, column) of a character offset.
+pub fn line_col(s: &str, char_idx: usize) -> (usize, usize) {
+    let mut line = 1;
+    let mut col = 1;
+    for (i, c) in s.chars().enumerate() {
+        if i == char_idx {
+            break;
+        }
+        if c == '\n' {
+            line += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
+    }
+    (line, col)
+}
+
+fn fold(c: char) -> char {
+    let mut l = c.to_lowercase();
+    match (l.next(), l.next()) {
+        (Some(x), None) => x,
+        _ => c,
+    }
+}
+
+/// Byte ranges of all matches of `needle` in `text`.
+fn match_ranges(text: &str, needle: &str, ignore_case: bool) -> Vec<(usize, usize)> {
+    let n: Vec<char> = needle
+        .chars()
+        .map(|c| if ignore_case { fold(c) } else { c })
+        .collect();
+    if n.is_empty() {
+        return Vec::new();
+    }
+    let chars: Vec<(usize, char)> = text
+        .char_indices()
+        .map(|(b, c)| (b, if ignore_case { fold(c) } else { c }))
+        .collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + n.len() <= chars.len() {
+        if chars[i..i + n.len()]
+            .iter()
+            .map(|x| x.1)
+            .eq(n.iter().copied())
+        {
+            let start = chars[i].0;
+            let end = chars.get(i + n.len()).map(|x| x.0).unwrap_or(text.len());
+            out.push((start, end));
+            i += n.len();
+        } else {
+            i += 1;
+        }
+        if out.len() > 5000 {
+            break;
+        }
+    }
+    out
+}
+
+fn layout_job(
+    text: &str,
+    font: &FontId,
+    color: Color32,
+    wrap_width: f32,
+    highlight: Option<&(String, bool)>,
+    match_bg: Color32,
+) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    job.wrap.max_width = wrap_width;
+    let plain = TextFormat::simple(font.clone(), color);
+    let mut hl = TextFormat::simple(font.clone(), color);
+    hl.background = match_bg;
+    let ranges = match highlight {
+        Some((needle, ic)) if !needle.is_empty() && text.len() < 4 * 1024 * 1024 => {
+            match_ranges(text, needle, *ic)
+        }
+        _ => Vec::new(),
+    };
+    let mut pos = 0;
+    for (s, e) in ranges {
+        if s > pos {
+            job.append(&text[pos..s], 0.0, plain.clone());
+        }
+        job.append(&text[s..e], 0.0, hl.clone());
+        pos = e;
+    }
+    if pos < text.len() || text.is_empty() {
+        job.append(&text[pos..], 0.0, plain);
+    }
+    job
+}
+
+impl AwezApp {
+    pub(crate) fn editor_ui(&mut self, ui: &mut Ui) {
+        let t = self.t();
+        if self.doc.is_none() {
+            ui.centered_and_justified(|ui| {
+                ui.label(RichText::new(t.no_file).weak().size(16.0));
+            });
+            return;
+        }
+
+        // ---------------------------------------------------------- header
+        {
+            let d = self.doc.as_ref().unwrap();
+            ui.horizontal(|ui| {
+                ui.label(super::icons::icon_text(super::icons::Icon::File, 17.0));
+                ui.label(RichText::new(d.rel.to_string()).strong());
+                if d.dirty {
+                    ui.label(RichText::new("●").color(theme::WARN))
+                        .on_hover_text(t.unsaved_title);
+                }
+                let (badge, color) = if d.editing {
+                    (t.editing, theme::OK)
+                } else {
+                    (t.read_only, theme::MUTED)
+                };
+                ui.label(RichText::new(badge).small().color(color));
+                if d.lossy {
+                    ui.label(RichText::new("≠ UTF-8").small().color(theme::WARN));
+                }
+                if d.large {
+                    ui.label(
+                        RichText::new(t.large_file_warning)
+                            .small()
+                            .color(theme::WARN),
+                    );
+                }
+            });
+        }
+
+        // ---------------------------------------------------------- external change banner
+        let external = self.doc.as_ref().unwrap().external;
+        if external != External::None {
+            egui::Frame::new()
+                .fill(theme::WARN.gamma_multiply(0.18))
+                .inner_margin(Margin::same(6))
+                .corner_radius(4.0)
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| match external {
+                        External::ChangedWhileDirty => {
+                            ui.label(t.external_changed_dirty);
+                            if ui.button(t.reload).clicked() {
+                                self.cancel_edit();
+                            }
+                            // Keep editing; the next save asks before overwriting.
+                            if ui.button(t.keep_mine).clicked()
+                                && let Some(d) = &mut self.doc
+                            {
+                                d.external = External::None;
+                            }
+                            if ui.button(t.save_as_copy).clicked() {
+                                self.save_doc_as_copy();
+                            }
+                        }
+                        External::Deleted => {
+                            ui.label(t.file_deleted_outside);
+                            if ui.button(t.save).clicked() {
+                                if let Some(d) = &mut self.doc {
+                                    d.editing = true;
+                                    d.dirty = true;
+                                }
+                                self.save_doc(true);
+                            }
+                            if ui.button(t.close).clicked() {
+                                self.doc = None;
+                            }
+                        }
+                        External::None => {}
+                    });
+                });
+        }
+        if self.doc.is_none() {
+            return;
+        }
+
+        // ---------------------------------------------------------- pending insert
+        if let Some(ins) = self.editor.insert.take()
+            && let Some(d) = self.doc.as_mut()
+            && d.editing
+        {
+            let at = byte_index(&d.text, self.editor.cursor_char);
+            d.text.insert_str(at, ins);
+            d.dirty = true;
+            self.editor.pending_select = Some((self.editor.cursor_char + ins.chars().count(), 0));
+            self.editor.focus = true;
+        }
+
+        // ---------------------------------------------------------- text area
+        let font = FontId::monospace(self.settings.font_size);
+        let wrap = self.settings.word_wrap;
+        let show_numbers = self.settings.show_line_numbers;
+        let highlight = self.search.highlight.clone();
+        let dark = ui.visuals().dark_mode;
+        let text_color = ui.visuals().text_color();
+        let mbg = theme::match_bg(dark);
+        let edit_bg = ui.visuals().extreme_bg_color;
+        let ro_bg = ui.visuals().faint_bg_color;
+        let ctx = ui.ctx().clone();
+        let editor_id = Id::new(EDITOR_ID);
+
+        let d = self.doc.as_mut().unwrap();
+        let line_count = d.text.split('\n').count().max(1);
+        let digits = line_count.to_string().len().max(2);
+        let char_w = ctx
+            .fonts_mut(|f| f.glyph_width(&FontId::monospace(self.settings.font_size * 0.85), '0'));
+        let gutter = if show_numbers {
+            (digits as f32 * char_w + 14.0).min(120.0)
+        } else {
+            4.0
+        };
+
+        let mut out_state = None;
+        egui::ScrollArea::both()
+            .id_salt(("editor_scroll", d.rel.key()))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let mut layouter = |ui: &Ui, buf: &dyn egui::TextBuffer, wrap_width: f32| {
+                    let ww = if wrap { wrap_width } else { f32::INFINITY };
+                    let job =
+                        layout_job(buf.as_str(), &font, text_color, ww, highlight.as_ref(), mbg);
+                    ui.fonts_mut(|f| f.layout_job(job))
+                };
+                let rows =
+                    (ui.available_height() / (self.settings.font_size * 1.25)).max(4.0) as usize;
+                let margin = Margin {
+                    left: gutter as i8,
+                    right: 6,
+                    top: 4,
+                    bottom: 4,
+                };
+                let width = if wrap {
+                    ui.available_width()
+                } else {
+                    f32::INFINITY
+                };
+                let output = if d.editing {
+                    TextEdit::multiline(&mut d.text)
+                        .id(editor_id)
+                        .font(font.clone())
+                        .lock_focus(true)
+                        .desired_width(width)
+                        .desired_rows(rows)
+                        .margin(margin)
+                        .background_color(edit_bg)
+                        .layouter(&mut layouter)
+                        .show(ui)
+                } else {
+                    let mut ro: &str = d.text.as_str();
+                    TextEdit::multiline(&mut ro)
+                        .id(editor_id)
+                        .font(font.clone())
+                        .desired_width(width)
+                        .desired_rows(rows)
+                        .margin(margin)
+                        .background_color(ro_bg)
+                        .layouter(&mut layouter)
+                        .show(ui)
+                };
+                if d.editing && output.response.changed() {
+                    d.dirty = true;
+                }
+
+                // Line numbers in the left margin.
+                if show_numbers {
+                    let painter = ui.painter();
+                    let clip = ui.clip_rect();
+                    let num_font = FontId::monospace(self.settings.font_size * 0.85);
+                    let color = theme::MUTED;
+                    let x = output.galley_pos.x - 8.0;
+                    let mut line = 1usize;
+                    let mut new_line = true;
+                    for row in &output.galley.rows {
+                        let y = output.galley_pos.y + row.pos.y;
+                        if new_line && y + row.rect().height() >= clip.top() && y <= clip.bottom() {
+                            painter.text(
+                                egui::pos2(x, y + 1.0),
+                                Align2::RIGHT_TOP,
+                                line.to_string(),
+                                num_font.clone(),
+                                color,
+                            );
+                        }
+                        if row.ends_with_newline {
+                            line += 1;
+                            new_line = true;
+                        } else {
+                            new_line = false;
+                        }
+                        if y > clip.bottom() {
+                            break;
+                        }
+                    }
+                }
+                out_state = Some(output);
+            });
+
+        let Some(output) = out_state else { return };
+        // Right-click menu: cut / copy / paste / delete / select all.
+        // Read the stored selection, not `output.cursor_range`: the latter is
+        // only reported while the editor has focus, and the open context menu
+        // takes focus away (which disabled "Copy" in read-only mode).
+        let sel = super::edit_menu::selection(&ctx, output.response.id);
+        let editable = self.doc.as_ref().is_some_and(|d| d.editing);
+        if let Some(action) =
+            super::edit_menu::show(&output.response, t, editable, sel.start < sel.end)
+        {
+            let d = self.doc.as_mut().unwrap();
+            let (new_sel, changed) =
+                super::edit_menu::apply(&ctx, action, &mut d.text, sel, editable);
+            if changed {
+                d.dirty = true;
+            }
+            self.editor.pending_select = Some((new_sel.start, new_sel.end - new_sel.start));
+        }
+        // Cursor position for the status bar.
+        if let Some(range) = output.cursor_range {
+            let idx = range.primary.index.0;
+            if idx != self.editor.cursor_char || self.editor.line == 0 {
+                self.editor.cursor_char = idx;
+                let (l, c) = line_col(&self.doc.as_ref().unwrap().text, idx);
+                self.editor.line = l;
+                self.editor.col = c;
+            }
+        } else if self.editor.line == 0 {
+            self.editor.line = 1;
+            self.editor.col = 1;
+        }
+        if std::mem::take(&mut self.editor.focus) {
+            output.response.request_focus();
+        }
+        // Select + scroll to a search hit (or restore cursor after reload).
+        if let Some((start, len)) = self.editor.pending_select.take() {
+            let total = self.doc.as_ref().unwrap().text.chars().count();
+            let start = start.min(total);
+            let end = (start + len).min(total);
+            let mut state = output.state.clone();
+            state.cursor.set_char_range(Some(CCursorRange::two(
+                CCursor::new(start),
+                CCursor::new(end),
+            )));
+            state.store(&ctx, output.response.id);
+            let rect = output
+                .galley
+                .pos_from_cursor(CCursor::new(start))
+                .translate(output.galley_pos.to_vec2());
+            ui.scroll_to_rect(rect.expand(30.0), Some(Align::Center));
+            output.response.request_focus();
+            let (l, c) = line_col(&self.doc.as_ref().unwrap().text, start);
+            self.editor.cursor_char = start;
+            self.editor.line = l;
+            self.editor.col = c;
+            ctx.request_repaint();
+        }
+    }
+
+    /// Currently selected text in the editor (single line only).
+    pub(crate) fn editor_selection(&self) -> Option<String> {
+        let d = self.doc.as_ref()?;
+        let state = TextEdit::load_state(&self.ctx, Id::new(EDITOR_ID))?;
+        let r = state.cursor.char_range()?.as_sorted_char_range();
+        if r.start.0 == r.end.0 {
+            return None;
+        }
+        let s: String = d
+            .text
+            .chars()
+            .skip(r.start.0)
+            .take(r.end.0 - r.start.0)
+            .collect();
+        (!s.contains('\n') && s.len() < 200).then_some(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn positions() {
+        let s = "ab\n中文x";
+        assert_eq!(line_col(s, 0), (1, 1));
+        assert_eq!(line_col(s, 3), (2, 1));
+        assert_eq!(line_col(s, 5), (2, 3));
+        assert_eq!(byte_index(s, 4), 6);
+        assert_eq!(byte_index(s, 99), s.len());
+    }
+
+    #[test]
+    fn highlight_ranges() {
+        assert_eq!(match_ranges("Foo foo", "foo", true), vec![(0, 3), (4, 7)]);
+        assert_eq!(match_ranges("Foo foo", "foo", false), vec![(4, 7)]);
+        assert_eq!(match_ranges("中文中文", "文", false), vec![(3, 6), (9, 12)]);
+    }
+}

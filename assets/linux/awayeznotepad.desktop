@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=AwayEZNotepad
+GenericName=Notepad
+GenericName[zh_TW]=記事本
+Comment=Local-first notepad with Google Drive sync
+Comment[zh_TW]=本機優先的筆記軟體，可用 Google Drive 同步
+Exec=AwayEZNotepad
+Icon=awayeznotepad
+Terminal=false
+Categories=Utility;TextEditor;
+Keywords=note;notepad;todo;text;
+StartupWMClass=AwayEZNotepad

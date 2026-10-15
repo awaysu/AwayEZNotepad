@@ -1,0 +1,8 @@
+/target
+**/*.rs.bk
+*.pdb
+# never commit local data or secrets
+/appdata/
+*.env
+.env*
+/dist/
