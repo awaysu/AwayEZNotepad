@@ -41,6 +41,28 @@ const CANDIDATES: &[&str] = &[
     "/usr/share/fonts/google-droid/DroidSansFallbackFull.ttf",
 ];
 
+/// Bold faces, used for the note tree. Collections (PingFang, Noto) carry
+/// the bold face inside the same file; Windows ships it separately.
+const BOLD_CANDIDATES: &[&str] = &[
+    "C:\\Windows\\Fonts\\msjhbd.ttc",
+    "C:\\Windows\\Fonts\\msyhbd.ttc",
+    "/System/Library/Fonts/PingFang.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/noto/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+];
+
+/// Name of the egui font family that renders bold text.
+pub const BOLD_FAMILY: &str = "bold";
+
+/// `FontId` for bold proportional text of the given size.
+pub fn bold(size: f32) -> egui::FontId {
+    egui::FontId::new(size, FontFamily::Name(BOLD_FAMILY.into()))
+}
+
 /// Score ≥ 3 means Traditional Chinese (Taiwan); HK is close; Simplified,
 /// Japanese and Korean faces score below zero.
 pub fn tc_score(names: &[String]) -> i32 {
@@ -89,23 +111,35 @@ pub fn face_names(data: &[u8]) -> Vec<Vec<String>> {
     };
     file.fonts()
         .map(|font| {
+            // Family names first (the first one is the display name),
+            // then subfamily names such as "Bold" so weights can be told apart.
             let mut names = Vec::new();
+            let mut styles = Vec::new();
             if let Ok(font) = font
                 && let Ok(name) = font.name()
             {
                 let data = name.string_data();
                 for rec in name.name_record() {
                     let id = rec.name_id();
-                    if (id == NameId::FAMILY_NAME || id == NameId::TYPOGRAPHIC_FAMILY_NAME)
-                        && let Ok(s) = rec.string(data)
-                    {
+                    let bucket =
+                        if id == NameId::FAMILY_NAME || id == NameId::TYPOGRAPHIC_FAMILY_NAME {
+                            &mut names
+                        } else if id == NameId::SUBFAMILY_NAME
+                            || id == NameId::TYPOGRAPHIC_SUBFAMILY_NAME
+                        {
+                            &mut styles
+                        } else {
+                            continue;
+                        };
+                    if let Ok(s) = rec.string(data) {
                         let s = s.to_string();
-                        if !names.contains(&s) {
-                            names.push(s);
+                        if !bucket.contains(&s) {
+                            bucket.push(s);
                         }
                     }
                 }
             }
+            names.extend(styles);
             names
         })
         .collect()
@@ -121,6 +155,62 @@ pub fn best_face(data: &[u8]) -> Option<(u32, i32, String)> {
             (i as u32, tc_score(&names), label)
         })
         .max_by_key(|(i, score, _)| (*score, std::cmp::Reverse(*i)))
+}
+
+/// True when a face's family / subfamily names say it is bold or semibold.
+pub fn is_bold(names: &[String]) -> bool {
+    names.iter().any(|n| {
+        let l = n.to_lowercase();
+        l.contains("bold") || l.contains("semibold") || n.contains('粗')
+    })
+}
+
+/// Best bold Traditional Chinese face in a font file, if it has one.
+pub fn best_bold_face(data: &[u8]) -> Option<(u32, i32, String)> {
+    face_names(data)
+        .into_iter()
+        .enumerate()
+        .filter(|(_, names)| is_bold(names))
+        .map(|(i, names)| {
+            let label = names.first().cloned().unwrap_or_default();
+            (i as u32, tc_score(&names), label)
+        })
+        .max_by_key(|(i, score, _)| (*score, std::cmp::Reverse(*i)))
+}
+
+/// Bold companion of [`choose_cjk_font`]: first file with a bold face,
+/// preferring Traditional Chinese ones.
+pub fn choose_cjk_bold_font() -> Option<ChosenFont> {
+    let mut fallback: Option<ChosenFont> = None;
+    let mut paths: Vec<String> = BOLD_CANDIDATES.iter().map(|s| s.to_string()).collect();
+    if cfg!(target_os = "macos") {
+        paths.extend(macos_asset_fonts("PingFang.ttc"));
+    }
+    for path in paths {
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let Some((index, score, name)) = best_bold_face(&bytes) else {
+            continue;
+        };
+        if score < 0 {
+            continue;
+        }
+        let chosen = ChosenFont {
+            path,
+            index,
+            name,
+            traditional: score >= 3,
+            bytes,
+        };
+        if chosen.traditional {
+            return Some(chosen);
+        }
+        if fallback.is_none() {
+            fallback = Some(chosen);
+        }
+    }
+    fallback
 }
 
 /// macOS 11+ keeps PingFang.ttc in the downloadable font asset store
@@ -237,6 +327,29 @@ pub fn setup_fonts(ctx: &egui::Context) -> String {
             String::new()
         }
     };
+    // Bold family for the note tree: the bold CJK face first, then the
+    // regular proportional chain so Latin text and symbols still resolve.
+    let mut bold_chain: Vec<String> = Vec::new();
+    match choose_cjk_bold_font() {
+        Some(f) => {
+            log::info!("bold font: {} (face {}, \"{}\")", f.path, f.index, f.name);
+            let mut data = FontData::from_owned(f.bytes);
+            data.index = f.index;
+            fonts.font_data.insert("cjk-bold".into(), Arc::new(data));
+            bold_chain.push("cjk-bold".into());
+        }
+        None => log::warn!("no bold CJK font found; tree names use the regular face"),
+    }
+    bold_chain.extend(
+        fonts
+            .families
+            .get(&FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default(),
+    );
+    fonts
+        .families
+        .insert(FontFamily::Name(BOLD_FAMILY.into()), bold_chain);
     ctx.set_fonts(fonts);
     desc
 }
@@ -259,6 +372,17 @@ mod tests {
         assert_eq!(tc_score(&s(&["Noto Sans CJK JP"])), -1);
         assert_eq!(tc_score(&s(&["PingFang SC", "苹方-简"])), -1);
         assert_eq!(tc_score(&s(&["WenQuanYi Micro Hei"])), 0);
+    }
+
+    #[test]
+    fn recognises_bold_faces() {
+        assert!(is_bold(&s(&["Microsoft JhengHei", "Bold"])));
+        assert!(is_bold(&s(&["PingFang TC", "Semibold"])));
+        assert!(!is_bold(&s(&["Microsoft JhengHei", "Regular"])));
+        if let Ok(bytes) = std::fs::read("C:\\Windows\\Fonts\\msjhbd.ttc") {
+            let (_, score, name) = best_bold_face(&bytes).unwrap();
+            assert!(score >= 3, "{name}");
+        }
     }
 
     #[test]

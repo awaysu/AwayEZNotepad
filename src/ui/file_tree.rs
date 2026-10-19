@@ -138,18 +138,13 @@ impl AwezApp {
             v.text_color()
         };
         let mut job =
-            LayoutJob::simple_singleline(name.to_string(), FontId::proportional(NAME_SIZE), color);
+            LayoutJob::simple_singleline(name.to_string(), super::fonts::bold(NAME_SIZE), color);
         job.wrap.max_width = (rect.right() - x - 4.0).max(10.0);
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
         job.wrap.overflow_character = Some('…');
         let galley = ui.fonts_mut(|f| f.layout_job(job));
         let pos = pos2(x, rect.center().y - galley.size().y / 2.0);
-        if selected {
-            // Faux bold for the open note.
-            ui.painter()
-                .galley(pos + vec2(0.4, 0.0), galley.clone(), color);
-        }
         ui.painter().galley(pos, galley, color);
         resp
     }
