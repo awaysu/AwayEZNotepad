@@ -33,6 +33,11 @@ pub fn build_tree(root: &Path) -> Vec<TreeNode> {
                 continue;
             }
             let Ok(ft) = entry.file_type() else { continue };
+            // The Todo note (start.txt in the root) is reached via the Todo
+            // button, so it is not listed in the tree.
+            if depth == 0 && ft.is_file() && name.eq_ignore_ascii_case(super::TODO_FILE_NAME) {
+                continue;
+            }
             if ft.is_symlink() {
                 continue;
             }
@@ -332,6 +337,20 @@ mod tests {
         assert_eq!(r.as_str(), "Note.txt");
         let tree = build_tree(&m.root);
         assert_eq!(tree[0].name, "Note.txt");
+    }
+
+    #[test]
+    fn todo_note_hidden_from_tree() {
+        let (_d, m, _) = mgr();
+        m.ensure_todo().unwrap();
+        m.create_note(None, "other.txt").unwrap();
+        let f = m.create_folder(None, "sub").unwrap();
+        m.create_note(Some(&f), super::super::TODO_FILE_NAME)
+            .unwrap();
+        let tree = build_tree(&m.root);
+        let names: Vec<&str> = tree.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, vec!["sub", "other.txt"]);
+        assert_eq!(tree[0].children[0].name, super::super::TODO_FILE_NAME);
     }
 
     #[test]
