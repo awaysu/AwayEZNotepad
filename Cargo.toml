@@ -1,6 +1,6 @@
 [package]
 name = "away-ez-notepad"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2024"
 rust-version = "1.89"
 description = "AwayEZNotepad - local-first cross-platform notepad with Google Drive sync"

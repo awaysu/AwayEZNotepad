@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1 (2026-10-19)
+
+- 修正閒置時持續以滿幀率重繪（視窗標題每一幀都重送），閒置 CPU 約 20%、GPU 約 13% 降到接近 0
+- 關閉編輯器游標閃爍，減少不必要的重繪
+- 淺色模式文字改用 gamma 1.5 反鋸齒，工具列字體不再顯得偏粗
+- 左側筆記樹的資料夾與文件名稱改用真正的粗體字型（Windows 微軟正黑體粗體、macOS 蘋方 Semibold、Linux Noto Sans CJK Bold）
+
 ## 2.0.0 (2026-10-15)
 
 以 Rust 重寫原本的 C# WPF 版 awEZNotepad，Windows / Linux / macOS 原生程式。
