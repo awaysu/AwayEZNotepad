@@ -230,6 +230,10 @@ impl AwezApp {
             4.0
         };
 
+        // Selection before this frame's input: egui collapses the selection to a
+        // caret on *any* button press, including the right click that opens the
+        // context menu, which would leave "Copy" disabled.
+        let prev_sel = super::edit_menu::selection(&ctx, editor_id);
         let mut out_state = None;
         egui::ScrollArea::both()
             .id_salt(("editor_scroll", d.rel.key()))
@@ -320,7 +324,21 @@ impl AwezApp {
         // Read the stored selection, not `output.cursor_range`: the latter is
         // only reported while the editor has focus, and the open context menu
         // takes focus away (which disabled "Copy" in read-only mode).
-        let sel = super::edit_menu::selection(&ctx, output.response.id);
+        let mut sel = super::edit_menu::selection(&ctx, output.response.id);
+        let right_press = output.response.hovered() && ctx.input(|i| i.pointer.secondary_pressed());
+        if (right_press || output.response.secondary_clicked())
+            && sel.is_empty()
+            && !prev_sel.is_empty()
+        {
+            // Restore the selection the right click just collapsed.
+            let mut state = output.state.clone();
+            state.cursor.set_char_range(Some(CCursorRange::two(
+                CCursor::new(prev_sel.start),
+                CCursor::new(prev_sel.end),
+            )));
+            state.store(&ctx, output.response.id);
+            sel = prev_sel;
+        }
         let editable = self.doc.as_ref().is_some_and(|d| d.editing);
         if let Some(action) =
             super::edit_menu::show(&output.response, t, editable, sel.start < sel.end)
@@ -411,5 +429,130 @@ mod tests {
         assert_eq!(match_ranges("Foo foo", "foo", true), vec![(0, 3), (4, 7)]);
         assert_eq!(match_ranges("Foo foo", "foo", false), vec![(4, 7)]);
         assert_eq!(match_ranges("中文中文", "文", false), vec![(3, 6), (9, 12)]);
+    }
+}
+
+#[cfg(test)]
+mod drag_tests {
+    use super::EDITOR_ID;
+    use crate::app::AwezApp;
+    use crate::config::{AppPaths, Settings};
+    use egui::{Event, Id, Modifiers, PointerButton, Pos2, TextEdit, Vec2};
+
+    fn drag_select(editing: bool, right_click: bool) -> Option<(usize, usize)> {
+        let dir = tempfile::tempdir().unwrap();
+        let mut paths =
+            AppPaths::with_roots(dir.path().join("config.toml"), dir.path().to_path_buf());
+        let settings = Settings::default();
+        paths.apply_settings(&settings);
+        paths.ensure_dirs().unwrap();
+        std::fs::write(
+            paths.notes_dir.join("start.txt"),
+            "Hello world, some text to select",
+        )
+        .unwrap();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(Vec2::new(1200.0, 700.0))
+            .build_eframe(|cc| AwezApp::new(cc, paths, settings));
+        h.run();
+        if editing {
+            h.state_mut().begin_edit();
+            h.run();
+        }
+        let r = h
+            .ctx
+            .read_response(Id::new(EDITOR_ID))
+            .expect("editor")
+            .rect;
+        let start = Pos2::new(r.min.x + 60.0, r.min.y + 14.0);
+        h.input_mut().events.push(Event::PointerMoved(start));
+        h.step();
+        h.input_mut().events.push(Event::PointerButton {
+            pos: start,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::default(),
+        });
+        h.step();
+        for i in 1..=10 {
+            h.input_mut().events.push(Event::PointerMoved(Pos2::new(
+                start.x + i as f32 * 10.0,
+                start.y,
+            )));
+            h.step();
+        }
+        let end = Pos2::new(start.x + 100.0, start.y);
+        h.input_mut().events.push(Event::PointerButton {
+            pos: end,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::default(),
+        });
+        h.step();
+        h.step();
+        if right_click {
+            let mid = Pos2::new(start.x + 50.0, start.y);
+            h.input_mut().events.push(Event::PointerMoved(mid));
+            h.step();
+            h.input_mut().events.push(Event::PointerButton {
+                pos: mid,
+                button: PointerButton::Secondary,
+                pressed: true,
+                modifiers: Modifiers::default(),
+            });
+            h.step();
+            h.input_mut().events.push(Event::PointerButton {
+                pos: mid,
+                button: PointerButton::Secondary,
+                pressed: false,
+                modifiers: Modifiers::default(),
+            });
+            h.step();
+            h.step();
+        }
+        let st = TextEdit::load_state(&h.ctx, Id::new(EDITOR_ID))?;
+        st.cursor
+            .char_range()
+            .map(|r| (r.secondary.index.0, r.primary.index.0))
+    }
+
+    #[test]
+    fn drag_selects_in_read_only() {
+        let sel = drag_select(false, false);
+        eprintln!("read-only selection: {sel:?}");
+        assert!(
+            matches!(sel, Some((a, b)) if a != b),
+            "no selection in read-only: {sel:?}"
+        );
+    }
+
+    #[test]
+    fn selection_survives_right_click_read_only() {
+        let sel = drag_select(false, true);
+        eprintln!("read-only after right click: {sel:?}");
+        assert!(
+            matches!(sel, Some((a, b)) if a != b),
+            "selection lost on right click (read-only): {sel:?}"
+        );
+    }
+
+    #[test]
+    fn selection_survives_right_click_edit_mode() {
+        let sel = drag_select(true, true);
+        eprintln!("edit after right click: {sel:?}");
+        assert!(
+            matches!(sel, Some((a, b)) if a != b),
+            "selection lost on right click (edit): {sel:?}"
+        );
+    }
+
+    #[test]
+    fn drag_selects_in_edit_mode() {
+        let sel = drag_select(true, false);
+        eprintln!("edit selection: {sel:?}");
+        assert!(
+            matches!(sel, Some((a, b)) if a != b),
+            "no selection in edit mode: {sel:?}"
+        );
     }
 }

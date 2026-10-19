@@ -1,6 +1,6 @@
 [package]
 name = "away-ez-notepad"
-version = "2.0.2"
+version = "2.0.3"
 edition = "2024"
 rust-version = "1.89"
 description = "AwayEZNotepad - local-first cross-platform notepad with Google Drive sync"
@@ -61,6 +61,7 @@ similar = "3"
 
 [dev-dependencies]
 tempfile = "3"
+egui_kittest = { version = "0.36", features = ["eframe"] }
 axum = "0.8"
 tokio = { version = "1", features = ["full"] }
 
