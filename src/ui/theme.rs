@@ -162,6 +162,8 @@ pub fn setup_style(ctx: &egui::Context, scheme: ColorScheme) {
         v.selection.bg_fill = p.accent.gamma_multiply(0.55);
         style.visuals = v;
     });
+    // No cursor blink: saves a repaint (and a GPU frame) every 0.5 s while the editor has focus.
+    ctx.all_styles_mut(|style| style.visuals.text_cursor.blink = false);
 }
 
 pub const OK: Color32 = Color32::from_rgb(0x2E, 0x9E, 0x5B);

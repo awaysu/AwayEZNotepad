@@ -111,6 +111,8 @@ pub struct AwezApp {
     watcher: Option<NotesWatcher>,
     pub(crate) dialog: Option<ui::dialogs::Dialog>,
     pub(crate) toast: Option<(String, f64)>,
+    /// Last window title sent to the OS; see `ui()`.
+    last_title: String,
     pub(crate) busy: Option<String>,
     pub(crate) selected: Option<RelPath>,
     pub(crate) ctx: egui::Context,
@@ -158,6 +160,7 @@ impl AwezApp {
             watcher: None,
             dialog: None,
             toast: None,
+            last_title: String::new(),
             busy: None,
             selected: None,
             ctx,
@@ -720,7 +723,12 @@ impl eframe::App for AwezApp {
             ),
             None => format!("AwayEZNotepad v{}", crate::APP_VERSION),
         };
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        // Only send when it changes: every viewport command requests a repaint,
+        // so sending the title each frame would spin the UI at full frame rate.
+        if title != self.last_title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.last_title = title;
+        }
 
         egui::Panel::top("toolbar")
             .frame(
