@@ -154,6 +154,9 @@ pub fn setup_style(ctx: &egui::Context, scheme: ColorScheme) {
         }
         v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, p.hover_line);
         v.widgets.inactive.fg_stroke.color = p.accent;
+        // egui rasterises without ClearType, so regular weights look heavier
+        // than GDI text. A gamma above 1 thins the anti-aliased edges.
+        v.text_options.color_transfer_function = egui::epaint::FontColorTransferFunction::Gamma(1.5);
         style.visuals = v;
     });
     ctx.style_mut_of(egui::Theme::Dark, |style| {
