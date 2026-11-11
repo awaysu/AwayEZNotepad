@@ -38,6 +38,7 @@ pub enum Icon {
     Warning,
     Cloud,
     Computer,
+    Copy,
 }
 
 impl Icon {
@@ -64,10 +65,11 @@ impl Icon {
             Icon::Warning => "⚠",
             Icon::Cloud => "☁",
             Icon::Computer => "💻",
+            Icon::Copy => "📑",
         }
     }
 
-    pub const ALL: [Icon; 22] = [
+    pub const ALL: [Icon; 23] = [
         Icon::Explorer,
         Icon::Refresh,
         Icon::New,
@@ -90,6 +92,7 @@ impl Icon {
         Icon::Warning,
         Icon::Cloud,
         Icon::Computer,
+        Icon::Copy,
     ];
 }
 
@@ -153,6 +156,9 @@ pub enum Glyph {
     Text(&'static str),
 }
 
+/// Height of a toolbar button (icon + label).
+pub const TOOL_BUTTON_H: f32 = 38.0;
+
 /// Toolbar button in the C# layout: icon on top, bold blue label below,
 /// flat background that highlights light blue on hover.
 pub fn tool_button(
@@ -162,19 +168,20 @@ pub fn tool_button(
     enabled: bool,
     selected: bool,
 ) -> Response {
-    let label_font = FontId::proportional(13.0);
+    let label_font = FontId::proportional(12.0);
     let label_w = ui.fonts_mut(|f| {
         f.layout_no_wrap(label.to_string(), label_font.clone(), Color32::WHITE)
             .size()
             .x
     });
-    let size = vec2((label_w + 12.0).max(54.0), 58.0);
+    let size = vec2((label_w + 8.0).max(42.0), TOOL_BUTTON_H);
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
     let (rect, resp) = ui.allocate_exact_size(size, sense);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
     if ui.is_rect_visible(rect) {
         let v = ui.visuals();
         let bg = if selected {
@@ -191,7 +198,7 @@ pub fn tool_button(
             v.weak_text_color().gamma_multiply(0.7)
         };
         let icon_rect =
-            Rect::from_center_size(rect.center_top() + vec2(0.0, 20.0), vec2(24.0, 24.0));
+            Rect::from_center_size(rect.center_top() + vec2(0.0, 11.0), vec2(18.0, 18.0));
         match glyph {
             Glyph::Icon(i) => paint_icon(ui, i, icon_rect, enabled),
             Glyph::Text(t) => {
@@ -204,12 +211,12 @@ pub fn tool_button(
                     icon_rect.center(),
                     Align2::CENTER_CENTER,
                     t,
-                    FontId::proportional(20.0),
+                    FontId::proportional(15.0),
                     c,
                 );
             }
         }
-        let label_pos = rect.center_bottom() - vec2(0.0, 6.0);
+        let label_pos = rect.center_bottom() - vec2(0.0, 2.0);
         // Bold look like the original: draw twice with a 0.5px offset.
         for dx in [0.0, 0.5] {
             ui.painter().text(

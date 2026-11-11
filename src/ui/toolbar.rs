@@ -1,6 +1,6 @@
 //! Top toolbar (the C# icon bar, same icons and layout) and bottom status bar.
 
-use super::icons::{Glyph, Icon, tool_button};
+use super::icons::{Glyph, Icon, TOOL_BUTTON_H, tool_button};
 use super::theme;
 use crate::app::{AwezApp, BgMsg};
 use crate::config::{ColorScheme, Language, ThemeChoice};
@@ -8,21 +8,30 @@ use egui::{Align, Layout, RichText, Ui};
 
 impl AwezApp {
     pub(crate) fn toolbar_ui(&mut self, ui: &mut Ui) {
-        // Buttons wrap onto extra rows on narrow windows; the sync chip
-        // keeps a fixed slot on the right.
+        // One row of buttons, never wrapped: on a narrow window the row
+        // scrolls sideways (mouse wheel) instead. The sync chip keeps a fixed
+        // slot on the right.
         const CHIP_W: f32 = 170.0;
         ui.horizontal_top(|ui| {
             let w = (ui.available_width() - CHIP_W).max(200.0);
             ui.allocate_ui_with_layout(
-                egui::vec2(w, 58.0),
-                Layout::left_to_right(Align::Center).with_main_wrap(true),
+                egui::vec2(w, TOOL_BUTTON_H),
+                Layout::left_to_right(Align::Min),
                 |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    self.toolbar_buttons(ui)
+                    egui::ScrollArea::horizontal()
+                        .min_scrolled_height(TOOL_BUTTON_H)
+                        .id_salt("toolbar_scroll")
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 1.0;
+                                self.toolbar_buttons(ui)
+                            });
+                        });
                 },
             );
             ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), 58.0),
+                egui::vec2(ui.available_width(), TOOL_BUTTON_H),
                 Layout::right_to_left(Align::Center),
                 |ui| self.sync_chip_ui(ui),
             );
@@ -96,6 +105,32 @@ impl AwezApp {
             self.editor.insert = Some("================================");
         }
         ui.separator();
+        // Copy the editor's selection. The toolbar is drawn before the
+        // editor, so the stored selection is still intact when this is clicked.
+        let editor_id = egui::Id::new(super::editor::EDITOR_ID);
+        let sel = super::edit_menu::selection(ui.ctx(), editor_id);
+        if tb(
+            ui,
+            Glyph::Icon(Icon::Copy),
+            t.copy,
+            has_doc && sel.start < sel.end,
+            t.copy_tip,
+        )
+        .clicked()
+            && let Some(d) = &mut self.doc
+        {
+            super::edit_menu::apply(
+                ui.ctx(),
+                super::edit_menu::EditAction::Copy,
+                &mut d.text,
+                sel.clone(),
+                false,
+            );
+            // The click takes focus from the editor, and egui collapses the
+            // selection of an unfocused TextEdit; put both back.
+            self.editor.restore_select = Some(sel);
+            self.notify(t.copied);
+        }
         if tb(ui, Glyph::Text("A▲"), t.zoom_in, true, "Ctrl +").clicked() {
             self.zoom(2.0);
         }

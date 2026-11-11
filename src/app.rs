@@ -84,6 +84,9 @@ pub struct SearchUi {
 pub struct EditorUi {
     /// Select this char range on the next frame and scroll to it.
     pub pending_select: Option<(usize, usize)>,
+    /// Put this char range back as the selection after the editor is drawn,
+    /// without scrolling (e.g. after the toolbar's Copy took focus away).
+    pub restore_select: Option<std::ops::Range<usize>>,
     pub line: usize,
     pub col: usize,
     pub cursor_char: usize,
@@ -113,6 +116,8 @@ pub struct AwezApp {
     pub(crate) toast: Option<(String, f64)>,
     /// Last window title sent to the OS; see `ui()`.
     last_title: String,
+    /// Ctrl + mouse wheel notches not yet turned into a font size step.
+    wheel_zoom: f32,
     pub(crate) busy: Option<String>,
     pub(crate) selected: Option<RelPath>,
     pub(crate) ctx: egui::Context,
@@ -161,6 +166,7 @@ impl AwezApp {
             dialog: None,
             toast: None,
             last_title: String::new(),
+            wheel_zoom: 0.0,
             busy: None,
             selected: None,
             ctx,
@@ -685,6 +691,40 @@ impl AwezApp {
         } else if take(sc(Modifiers::COMMAND, Key::T)) {
             self.open_todo();
         }
+        self.handle_wheel_zoom(ctx);
+    }
+
+    /// Ctrl (Cmd on macOS) + mouse wheel changes the font size, 1px per
+    /// notch. egui turns ctrl+wheel into zoom instead of scrolling, so the
+    /// editor does not scroll at the same time.
+    fn handle_wheel_zoom(&mut self, ctx: &egui::Context) {
+        let notches: f32 = ctx.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::MouseWheel {
+                        unit,
+                        delta,
+                        modifiers,
+                        ..
+                    } if modifiers.command => Some(match unit {
+                        egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => delta.y,
+                        // Touchpads report points: ~50 points per notch.
+                        egui::MouseWheelUnit::Point => delta.y / 50.0,
+                    }),
+                    _ => None,
+                })
+                .sum()
+        });
+        if notches == 0.0 {
+            return;
+        }
+        self.wheel_zoom += notches;
+        let steps = self.wheel_zoom.trunc();
+        if steps != 0.0 {
+            self.wheel_zoom -= steps;
+            self.zoom(steps);
+        }
     }
 
     pub(crate) fn zoom(&mut self, delta: f32) {
@@ -732,7 +772,7 @@ impl eframe::App for AwezApp {
 
         egui::Panel::top("toolbar")
             .frame(
-                egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(8, 6)),
+                egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(8, 2)),
             )
             .show(ui, |ui| self.toolbar_ui(ui));
         egui::Panel::bottom("statusbar")

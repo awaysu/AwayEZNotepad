@@ -25,8 +25,10 @@ pub struct Palette {
     pub list: Color32,
     /// Window / panel background.
     pub panel: Color32,
-    /// Read-only editor background.
+    /// Faint background (egui's `faint_bg_color`).
     pub faint: Color32,
+    /// Read-only editor background (edit mode is white).
+    pub read_only: Color32,
     pub button: Color32,
     pub hover: Color32,
     pub active: Color32,
@@ -46,6 +48,7 @@ const BLUE: Palette = Palette {
     list: rgb(0xEE, 0xF2, 0xF8),
     panel: rgb(0xF7, 0xF9, 0xFC),
     faint: rgb(0xF7, 0xF9, 0xFC),
+    read_only: rgb(0xE9, 0xEF, 0xF7),
     button: rgb(0xE4, 0xED, 0xF8),
     hover: rgb(0xD3, 0xE4, 0xF6),
     active: rgb(0xC3, 0xD9, 0xF2),
@@ -60,6 +63,7 @@ const RED: Palette = Palette {
     list: rgb(0xFA, 0xEE, 0xF0),
     panel: rgb(0xFC, 0xF7, 0xF8),
     faint: rgb(0xFC, 0xF7, 0xF8),
+    read_only: rgb(0xF7, 0xEB, 0xED),
     button: rgb(0xF8, 0xE4, 0xE7),
     hover: rgb(0xF4, 0xD3, 0xD8),
     active: rgb(0xEE, 0xC2, 0xC9),
@@ -74,6 +78,7 @@ const GRAY: Palette = Palette {
     list: rgb(0xF0, 0xF1, 0xF3),
     panel: rgb(0xF8, 0xF8, 0xF9),
     faint: rgb(0xF8, 0xF8, 0xF9),
+    read_only: rgb(0xEF, 0xEF, 0xEF),
     button: rgb(0xE8, 0xE9, 0xEC),
     hover: rgb(0xDC, 0xDE, 0xE2),
     active: rgb(0xCF, 0xD2, 0xD7),
@@ -120,6 +125,16 @@ pub fn list_bg(visuals: &egui::Visuals) -> Color32 {
         visuals.extreme_bg_color
     } else {
         palette().list
+    }
+}
+
+/// Editor background in read-only mode: a light tint of the colour scheme
+/// (blue / pink / grey); follows the dark theme when active.
+pub fn read_only_bg(visuals: &egui::Visuals) -> Color32 {
+    if visuals.dark_mode {
+        visuals.faint_bg_color
+    } else {
+        palette().read_only
     }
 }
 

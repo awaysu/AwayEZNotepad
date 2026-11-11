@@ -215,7 +215,9 @@ impl AwezApp {
         let text_color = ui.visuals().text_color();
         let mbg = theme::match_bg(dark);
         let edit_bg = ui.visuals().extreme_bg_color;
-        let ro_bg = ui.visuals().faint_bg_color;
+        let ro_bg = theme::read_only_bg(ui.visuals());
+        let ro_stroke = ui.visuals().widgets.inactive.bg_stroke;
+        let ro_radius = ui.visuals().widgets.inactive.corner_radius;
         let ctx = ui.ctx().clone();
         let editor_id = Id::new(EDITOR_ID);
 
@@ -276,8 +278,15 @@ impl AwezApp {
                         .font(font.clone())
                         .desired_width(width)
                         .desired_rows(rows)
-                        .margin(margin)
-                        .background_color(ro_bg)
+                        // egui paints read-only text edits transparent and
+                        // ignores `background_color`; give it its own frame.
+                        .frame(
+                            egui::Frame::new()
+                                .inner_margin(margin)
+                                .fill(ro_bg)
+                                .stroke(ro_stroke)
+                                .corner_radius(ro_radius),
+                        )
                         .layouter(&mut layouter)
                         .show(ui)
                 };
@@ -363,6 +372,15 @@ impl AwezApp {
         } else if self.editor.line == 0 {
             self.editor.line = 1;
             self.editor.col = 1;
+        }
+        if let Some(r) = self.editor.restore_select.take() {
+            let mut state = output.state.clone();
+            state.cursor.set_char_range(Some(CCursorRange::two(
+                CCursor::new(r.start),
+                CCursor::new(r.end),
+            )));
+            state.store(&ctx, output.response.id);
+            self.editor.focus = true;
         }
         if std::mem::take(&mut self.editor.focus) {
             output.response.request_focus();
@@ -554,5 +572,285 @@ mod drag_tests {
             matches!(sel, Some((a, b)) if a != b),
             "no selection in edit mode: {sel:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod copy_flow_tests {
+    use super::EDITOR_ID;
+    use crate::app::AwezApp;
+    use crate::config::{AppPaths, Settings};
+    use egui::{Event, Id, Modifiers, PointerButton, Pos2, TextEdit, Vec2};
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    fn press(h: &mut egui_kittest::Harness<'_, AwezApp>, pos: Pos2, b: PointerButton, down: bool) {
+        h.input_mut().events.push(Event::PointerButton {
+            pos,
+            button: b,
+            pressed: down,
+            modifiers: Modifiers::default(),
+        });
+        h.step();
+    }
+
+    fn sel(h: &egui_kittest::Harness<'_, AwezApp>) -> Option<(usize, usize)> {
+        TextEdit::load_state(&h.ctx, Id::new(EDITOR_ID))?
+            .cursor
+            .char_range()
+            .map(|r| (r.secondary.index.0, r.primary.index.0))
+    }
+
+    fn flow(editing: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut paths =
+            AppPaths::with_roots(dir.path().join("config.toml"), dir.path().to_path_buf());
+        let settings = Settings::default();
+        paths.apply_settings(&settings);
+        paths.ensure_dirs().unwrap();
+        std::fs::write(
+            paths.notes_dir.join("start.txt"),
+            "Hello world, some text to select",
+        )
+        .unwrap();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(Vec2::new(1200.0, 700.0))
+            .build_eframe(|cc| AwezApp::new(cc, paths, settings));
+        h.run();
+        if editing {
+            h.state_mut().begin_edit();
+            h.run();
+        }
+        let r = h.ctx.read_response(Id::new(EDITOR_ID)).unwrap().rect;
+        let start = Pos2::new(r.min.x + 60.0, r.min.y + 14.0);
+        h.input_mut().events.push(Event::PointerMoved(start));
+        h.step();
+        press(&mut h, start, PointerButton::Primary, true);
+        for i in 1..=10 {
+            h.input_mut().events.push(Event::PointerMoved(Pos2::new(
+                start.x + i as f32 * 10.0,
+                start.y,
+            )));
+            h.step();
+        }
+        press(
+            &mut h,
+            Pos2::new(start.x + 100.0, start.y),
+            PointerButton::Primary,
+            false,
+        );
+        h.step();
+        let before = sel(&h);
+        eprintln!("after drag: {before:?}");
+        let mid = Pos2::new(start.x + 50.0, start.y);
+        press(&mut h, mid, PointerButton::Secondary, true);
+        press(&mut h, mid, PointerButton::Secondary, false);
+        for i in 0..6 {
+            h.step();
+            eprintln!(
+                "menu open frame {i}: {:?} focus={:?}",
+                sel(&h),
+                h.ctx.memory(|m| m.focused())
+            );
+        }
+        assert_eq!(
+            sel(&h).map(|(a, b)| (a.min(b), a.max(b))),
+            before.map(|(a, b)| (a.min(b), a.max(b))),
+            "selection lost while menu open"
+        );
+        let copy = h.get_by_label("複製 Ctrl+C");
+        eprintln!("copy disabled: {}", copy.accesskit_node().is_disabled());
+        assert!(!copy.accesskit_node().is_disabled(), "copy disabled");
+        copy.click();
+        let mut copied = None;
+        for _ in 0..4 {
+            h.step();
+            for c in &h.output().platform_output.commands {
+                if let egui::OutputCommand::CopyText(t) = c {
+                    copied = Some(t.clone());
+                }
+            }
+        }
+        eprintln!("copied: {copied:?}");
+        assert!(copied.is_some_and(|t| !t.is_empty()), "nothing copied");
+    }
+
+    /// Drag-select, then click the toolbar's 複製 button.
+    fn toolbar_flow(editing: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut paths =
+            AppPaths::with_roots(dir.path().join("config.toml"), dir.path().to_path_buf());
+        let settings = Settings::default();
+        paths.apply_settings(&settings);
+        paths.ensure_dirs().unwrap();
+        std::fs::write(
+            paths.notes_dir.join("start.txt"),
+            "Hello world, some text to select",
+        )
+        .unwrap();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(Vec2::new(1200.0, 700.0))
+            .build_eframe(|cc| AwezApp::new(cc, paths, settings));
+        h.run();
+        if editing {
+            h.state_mut().begin_edit();
+            h.run();
+        }
+        // Nothing selected yet: the button is disabled.
+        assert!(
+            h.get_by_label_contains("複製")
+                .accesskit_node()
+                .is_disabled()
+        );
+        let r = h.ctx.read_response(Id::new(EDITOR_ID)).unwrap().rect;
+        let start = Pos2::new(r.min.x + 60.0, r.min.y + 14.0);
+        h.input_mut().events.push(Event::PointerMoved(start));
+        h.step();
+        press(&mut h, start, PointerButton::Primary, true);
+        for i in 1..=10 {
+            h.input_mut().events.push(Event::PointerMoved(Pos2::new(
+                start.x + i as f32 * 10.0,
+                start.y,
+            )));
+            h.step();
+        }
+        press(
+            &mut h,
+            Pos2::new(start.x + 100.0, start.y),
+            PointerButton::Primary,
+            false,
+        );
+        h.step();
+        let before = sel(&h);
+        let btn = h.get_by_label_contains("複製");
+        assert!(!btn.accesskit_node().is_disabled(), "toolbar copy disabled");
+        btn.click();
+        let mut copied = None;
+        for _ in 0..4 {
+            h.step();
+            for c in &h.output().platform_output.commands {
+                if let egui::OutputCommand::CopyText(t) = c {
+                    copied = Some(t.clone());
+                }
+            }
+        }
+        eprintln!("toolbar copied: {copied:?}, sel after: {:?}", sel(&h));
+        assert_eq!(copied.as_deref(), Some("lo world,"));
+        assert_eq!(sel(&h), before, "selection lost after toolbar copy");
+    }
+
+    #[test]
+    fn toolbar_copy_read_only() {
+        toolbar_flow(false);
+    }
+
+    #[test]
+    fn toolbar_copy_edit_mode() {
+        toolbar_flow(true);
+    }
+
+    #[test]
+    fn copy_via_menu_read_only() {
+        flow(false);
+    }
+
+    #[test]
+    fn copy_via_menu_edit_mode() {
+        flow(true);
+    }
+}
+
+#[cfg(test)]
+mod wheel_zoom_tests {
+    use crate::app::AwezApp;
+    use crate::config::{AppPaths, Settings};
+    use egui::{Event, Modifiers, MouseWheelUnit, Pos2, Vec2};
+
+    fn wheel(h: &mut egui_kittest::Harness<'_, AwezApp>, dy: f32, ctrl: bool) {
+        let modifiers = if ctrl {
+            Modifiers::COMMAND
+        } else {
+            Modifiers::NONE
+        };
+        h.input_mut().events.push(Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: Vec2::new(0.0, dy),
+            phase: egui::TouchPhase::Move,
+            modifiers,
+        });
+        h.step();
+    }
+
+    #[test]
+    fn ctrl_wheel_changes_font_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut paths =
+            AppPaths::with_roots(dir.path().join("config.toml"), dir.path().to_path_buf());
+        let settings = Settings::default();
+        paths.apply_settings(&settings);
+        paths.ensure_dirs().unwrap();
+        std::fs::write(paths.notes_dir.join("start.txt"), "Hello").unwrap();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(Vec2::new(1000.0, 500.0))
+            .build_eframe(|cc| AwezApp::new(cc, paths, settings));
+        h.run();
+        h.input_mut()
+            .events
+            .push(Event::PointerMoved(Pos2::new(500.0, 250.0)));
+        h.step();
+        let base = h.state().settings.font_size;
+        wheel(&mut h, 1.0, true);
+        wheel(&mut h, 1.0, true);
+        assert_eq!(h.state().settings.font_size, base + 2.0);
+        wheel(&mut h, -1.0, true);
+        assert_eq!(h.state().settings.font_size, base + 1.0);
+        // Without Ctrl the wheel only scrolls.
+        wheel(&mut h, 1.0, false);
+        assert_eq!(h.state().settings.font_size, base + 1.0);
+    }
+}
+
+#[cfg(test)]
+mod screenshot {
+    use crate::app::AwezApp;
+    use crate::config::{AppPaths, Settings};
+
+    /// Renders the window in each colour scheme to `target/screenshot-*.png` for a visual check.
+    /// Run with `cargo test --lib screenshot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn render_window() {
+        use crate::config::ColorScheme;
+        for (scheme, name) in [
+            (ColorScheme::Blue, "blue"),
+            (ColorScheme::Red, "red"),
+            (ColorScheme::Gray, "gray"),
+        ] {
+            render(scheme, name);
+        }
+    }
+
+    fn render(scheme: crate::config::ColorScheme, name: &str) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut paths =
+            AppPaths::with_roots(dir.path().join("config.toml"), dir.path().to_path_buf());
+        let settings = Settings {
+            theme: crate::config::ThemeChoice::Light,
+            color_scheme: scheme,
+            ..Settings::default()
+        };
+        paths.apply_settings(&settings);
+        paths.ensure_dirs().unwrap();
+        std::fs::write(paths.notes_dir.join("start.txt"), "Hello world\n第二行\n").unwrap();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::Vec2::new(1000.0, 260.0))
+            .build_eframe(|cc| AwezApp::new(cc, paths, settings));
+        h.ctx.set_theme(egui::Theme::Light);
+        h.run();
+        let img = h.render().unwrap();
+        img.save(format!(
+            "{}/target/screenshot-{name}.png",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
     }
 }

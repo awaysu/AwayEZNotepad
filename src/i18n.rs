@@ -261,6 +261,8 @@ strings! {
     scheme_gray: "淡灰色", "Light grey";
     cut: "剪下", "Cut";
     copy: "複製", "Copy";
+    copy_tip: "複製選取的文字 (Ctrl+C)", "Copy selected text (Ctrl+C)";
+    copied: "已複製", "Copied";
     paste: "貼上", "Paste";
     select_all: "全選", "Select All";
     already_running: "AwayEZNotepad 已經在執行中。", "AwayEZNotepad is already running.";
