@@ -248,6 +248,13 @@ strings! {
     keyring_missing: "找不到系統憑證儲存區，登入狀態不會被保存。", "No system credential store found; sign-in will not be remembered.";
 
     // about
+    check_update: "檢查更新", "Check for updates";
+    checking_update: "正在檢查…", "Checking…";
+    up_to_date: "已是最新版本", "You have the latest version";
+    new_version: "有新版本：", "New version available: ";
+    go_download: "前往下載頁", "Open download page";
+    update_failed: "無法檢查更新：", "Could not check for updates: ";
+    check_update_tip: "連到 awaysu.cc 查詢最新版本（只送出程式名稱、平台與目前版本）", "Asks awaysu.cc for the latest version (sends only the app name, platform and current version)";
     about_text: "AwayEZNotepad — 簡單、快速、本機優先的筆記軟體，支援 Google Drive 同步。", "AwayEZNotepad — a simple, fast, local-first notepad with Google Drive sync.";
     internal_data: "內部資料（同步資料庫、垃圾桶）", "Internal data (sync db, trash)";
     font_in_use: "中文字型：", "CJK font: ";

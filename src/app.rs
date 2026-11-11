@@ -66,6 +66,7 @@ pub enum BgMsg {
     ImportPlan(Result<ImportPlan, String>),
     ImportDone(ImportReport, bool),
     ConflictCopies(Vec<ConflictCopy>),
+    UpdateChecked(Result<crate::update::UpdateInfo, String>),
 }
 
 #[derive(Default)]
@@ -123,6 +124,8 @@ pub struct AwezApp {
     pub(crate) ctx: egui::Context,
     allow_close: bool,
     pub(crate) show_about: bool,
+    /// About window's update check: None = not run, Some(None) = running.
+    pub(crate) update_check: Option<Option<Result<crate::update::UpdateInfo, String>>>,
     pub(crate) show_sync_panel: bool,
     pub(crate) settings_ui: Option<ui::settings::SettingsDraft>,
     pub(crate) conflicts_ui: Option<ui::conflicts::ConflictsUi>,
@@ -172,6 +175,7 @@ impl AwezApp {
             ctx,
             allow_close: false,
             show_about: false,
+            update_check: None,
             show_sync_panel: false,
             settings_ui: None,
             conflicts_ui: None,
@@ -522,6 +526,9 @@ impl AwezApp {
             match msg {
                 BgMsg::Tree(t) => self.tree = t,
                 BgMsg::FsChanged(p) => self.on_fs_changed(p),
+                BgMsg::UpdateChecked(r) => {
+                    self.update_check = Some(Some(r));
+                }
                 BgMsg::BackupDone(r) => {
                     self.busy = None;
                     let t = self.t();

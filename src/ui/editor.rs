@@ -824,6 +824,7 @@ mod screenshot {
             (ColorScheme::Blue, "blue"),
             (ColorScheme::Red, "red"),
             (ColorScheme::Gray, "gray"),
+            (ColorScheme::Blue, "about"),
         ] {
             render(scheme, name);
         }
@@ -842,9 +843,20 @@ mod screenshot {
         paths.ensure_dirs().unwrap();
         std::fs::write(paths.notes_dir.join("start.txt"), "Hello world\n第二行\n").unwrap();
         let mut h = egui_kittest::Harness::builder()
-            .with_size(egui::Vec2::new(1000.0, 260.0))
+            .with_size(egui::Vec2::new(1000.0, 560.0))
             .build_eframe(|cc| AwezApp::new(cc, paths, settings));
         h.ctx.set_theme(egui::Theme::Light);
+        if name == "about" {
+            h.state_mut().show_about = true;
+            h.state_mut().update_check = Some(Some(Ok(crate::update::UpdateInfo {
+                latest: "2.0.5".into(),
+                newer: true,
+                page_url: crate::update::DOWNLOAD_PAGE.into(),
+                notes: "v2.0.5 (2026-11-12)
+- 範例更新說明"
+                    .into(),
+            })));
+        }
         h.run();
         let img = h.render().unwrap();
         img.save(format!(

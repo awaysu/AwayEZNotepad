@@ -51,6 +51,8 @@ impl AwezApp {
                 ui.add_space(6.0);
                 ui.label(egui::RichText::new(t.privacy_note).small());
                 ui.separator();
+                self.update_check_ui(ui);
+                ui.separator();
                 egui::Grid::new("about_paths")
                     .num_columns(2)
                     .show(ui, |ui| {
@@ -93,6 +95,59 @@ impl AwezApp {
             });
         if !open {
             self.show_about = false;
+        }
+    }
+
+    /// "Check for updates" button and its result (About window).
+    fn update_check_ui(&mut self, ui: &mut egui::Ui) {
+        let t = self.t();
+        let running = matches!(self.update_check, Some(None));
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!running, egui::Button::new(t.check_update))
+                .on_hover_text(t.check_update_tip)
+                .clicked()
+            {
+                self.update_check = Some(None);
+                self.spawn_bg(|| crate::app::BgMsg::UpdateChecked(crate::update::check()));
+            }
+            match &self.update_check {
+                Some(None) => {
+                    ui.spinner();
+                    ui.label(t.checking_update);
+                }
+                Some(Some(Ok(i))) if !i.newer => {
+                    ui.label(
+                        egui::RichText::new(format!("{} (v{})", t.up_to_date, crate::APP_VERSION))
+                            .color(theme::OK),
+                    );
+                }
+                Some(Some(Ok(i))) => {
+                    ui.label(
+                        egui::RichText::new(format!("{}v{}", t.new_version, i.latest))
+                            .color(theme::accent())
+                            .strong(),
+                    );
+                    if ui.link(t.go_download).clicked() {
+                        let _ = open::that_detached(&i.page_url);
+                    }
+                }
+                Some(Some(Err(e))) => {
+                    ui.label(
+                        egui::RichText::new(format!("{}{e}", t.update_failed)).color(theme::BAD),
+                    );
+                }
+                None => {}
+            }
+        });
+        if let Some(Some(Ok(i))) = &self.update_check
+            && i.newer
+            && !i.notes.is_empty()
+        {
+            egui::ScrollArea::vertical()
+                .id_salt("update_notes")
+                .max_height(120.0)
+                .show(ui, |ui| ui.label(egui::RichText::new(&i.notes).small()));
         }
     }
 }
