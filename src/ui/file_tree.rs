@@ -216,7 +216,8 @@ impl AwezApp {
             } else {
                 Icon::File
             };
-            let r = self.tree_row(ui, depth, icon, &node.name, None, selected, conflict);
+            let name = crate::notes::paths::display_name(&node.name);
+            let r = self.tree_row(ui, depth, icon, name, None, selected, conflict);
             if r.clicked() {
                 actions.push(TreeAction::Open(node.rel.clone()));
             }
@@ -291,7 +292,12 @@ impl AwezApp {
                 self.dialog = Some(Dialog::Input {
                     title: t.rename.into(),
                     prompt: t.new_name.into(),
-                    value: rel.file_name().to_string(),
+                    // Notes are listed without `.txt`; edit the name the same way.
+                    value: if self.mgr.abs(&rel).is_file() {
+                        crate::notes::paths::display_name(rel.file_name()).to_string()
+                    } else {
+                        rel.file_name().to_string()
+                    },
                     purpose: InputPurpose::Rename(rel),
                 });
             }

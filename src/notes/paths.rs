@@ -225,6 +225,29 @@ pub fn split_ext(name: &str) -> (&str, &str) {
     }
 }
 
+/// Name shown in the note list: `meeting.txt` → `meeting` (`.txt` in any
+/// case). Other extensions, and a bare `.txt`, are shown as they are.
+pub fn display_name(name: &str) -> &str {
+    let (stem, ext) = split_ext(name);
+    if ext.eq_ignore_ascii_case(".txt") {
+        stem
+    } else {
+        name
+    }
+}
+
+/// Rename of a note whose `.txt` was hidden: put the extension back when the
+/// new name has none (`meeting.txt` renamed to `notes` → `notes.txt`).
+pub fn restore_txt(old_name: &str, new_name: &str) -> String {
+    let new_name = new_name.trim();
+    let (_, old_ext) = split_ext(old_name);
+    if old_ext.eq_ignore_ascii_case(".txt") && split_ext(new_name).1.is_empty() {
+        format!("{new_name}{old_ext}")
+    } else {
+        new_name.to_string()
+    }
+}
+
 /// `meeting.txt` + n → `meeting (n).txt`
 pub fn numbered_variant(name: &str, n: usize) -> String {
     let (stem, ext) = split_ext(name);
@@ -259,6 +282,22 @@ pub fn is_ignored_name(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn hides_txt_extension() {
+        assert_eq!(display_name("meeting.txt"), "meeting");
+        assert_eq!(display_name("Meeting.TXT"), "Meeting");
+        assert_eq!(display_name("a.b.txt"), "a.b");
+        assert_eq!(display_name("readme.md"), "readme.md");
+        assert_eq!(display_name(".txt"), ".txt");
+        assert_eq!(display_name("noext"), "noext");
+        assert_eq!(restore_txt("meeting.txt", "notes"), "notes.txt");
+        assert_eq!(restore_txt("meeting.TXT", " notes "), "notes.TXT");
+        assert_eq!(restore_txt("meeting.txt", "notes.md"), "notes.md");
+        assert_eq!(restore_txt("readme.md", "notes"), "notes");
+        assert_eq!(restore_txt("folder", "other"), "other");
+    }
+
     use super::*;
 
     #[test]

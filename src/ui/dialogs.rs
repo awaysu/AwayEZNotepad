@@ -133,6 +133,11 @@ impl AwezApp {
                                 {
                                     self.save_doc(false);
                                 }
+                                let name = if self.mgr.abs(rel).is_file() {
+                                    crate::notes::paths::restore_txt(rel.file_name(), &name)
+                                } else {
+                                    name.clone()
+                                };
                                 match self.mgr.rename(rel, &name) {
                                     Ok(new) => {
                                         let from = rel.clone();

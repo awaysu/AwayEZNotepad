@@ -842,6 +842,9 @@ mod screenshot {
         paths.apply_settings(&settings);
         paths.ensure_dirs().unwrap();
         std::fs::write(paths.notes_dir.join("start.txt"), "Hello world\n第二行\n").unwrap();
+        std::fs::write(paths.notes_dir.join("會議記錄.txt"), "x").unwrap();
+        std::fs::write(paths.notes_dir.join("readme.md"), "x").unwrap();
+        std::fs::create_dir(paths.notes_dir.join("專案")).unwrap();
         let mut h = egui_kittest::Harness::builder()
             .with_size(egui::Vec2::new(1000.0, 560.0))
             .build_eframe(|cc| AwezApp::new(cc, paths, settings));
