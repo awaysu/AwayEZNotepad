@@ -119,8 +119,6 @@ impl SyncSettings {
 pub struct GoogleSettings {
     pub client_id: String,
     pub client_secret: String,
-    /// `drive.file` (default, minimal) or `drive` (full access, restricted scope).
-    pub scope: String,
 }
 
 impl GoogleSettings {
@@ -148,13 +146,10 @@ impl GoogleSettings {
             })
     }
 
+    /// Always `drive.file`: the app only touches files it created itself.
+    /// (An old `scope` key in config.toml is ignored.)
     pub fn effective_scope(&self) -> &'static str {
-        match self.scope.trim() {
-            "drive" | "https://www.googleapis.com/auth/drive" => {
-                "https://www.googleapis.com/auth/drive"
-            }
-            _ => "https://www.googleapis.com/auth/drive.file",
-        }
+        "https://www.googleapis.com/auth/drive.file"
     }
 }
 
@@ -170,6 +165,8 @@ pub struct Settings {
     pub theme: ThemeChoice,
     pub color_scheme: ColorScheme,
     pub font_size: f32,
+    /// Font size of the note list on the left.
+    pub tree_font_size: f32,
     pub word_wrap: bool,
     pub show_line_numbers: bool,
     /// Custom Notes folder; empty = default location.
@@ -194,6 +191,7 @@ impl Default for Settings {
             theme: ThemeChoice::System,
             color_scheme: ColorScheme::Blue,
             font_size: 18.0,
+            tree_font_size: 17.0,
             word_wrap: false,
             show_line_numbers: true,
             notes_dir: String::new(),
@@ -215,6 +213,8 @@ impl Default for Settings {
 pub const MAX_SEARCH_HISTORY: usize = 30;
 pub const MIN_FONT: f32 = 8.0;
 pub const MAX_FONT: f32 = 72.0;
+pub const MIN_TREE_FONT: f32 = 10.0;
+pub const MAX_TREE_FONT: f32 = 32.0;
 
 impl Settings {
     pub fn load(path: &Path) -> Settings {
@@ -242,6 +242,7 @@ impl Settings {
 
     pub fn normalize(&mut self) {
         self.font_size = self.font_size.clamp(MIN_FONT, MAX_FONT);
+        self.tree_font_size = self.tree_font_size.clamp(MIN_TREE_FONT, MAX_TREE_FONT);
         self.sync.interval_minutes = self.sync.interval_minutes.clamp(1, 24 * 60);
         self.sync.max_file_mb = self.sync.max_file_mb.clamp(1, 5);
         self.search_history.truncate(MAX_SEARCH_HISTORY);
@@ -359,10 +360,14 @@ mod tests {
     }
 
     #[test]
-    fn scope_defaults_to_drive_file() {
-        let g = GoogleSettings::default();
+    fn scope_is_always_drive_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("config.toml");
+        // Old configs may still carry `scope = "drive"`.
+        std::fs::write(&p, "[google]\nscope = \"drive\"\n").unwrap();
+        let s = Settings::load(&p);
         assert_eq!(
-            g.effective_scope(),
+            s.google.effective_scope(),
             "https://www.googleapis.com/auth/drive.file"
         );
     }

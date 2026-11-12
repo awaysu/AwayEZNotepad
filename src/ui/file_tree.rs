@@ -1,6 +1,6 @@
 //! Left panel: Todo button, then the notes tree in its own framed box.
 //! Rows are separated by thin lines; the open note is marked with an accent
-//! bar and accent text instead of a full background fill.
+//! bar, accent text and a selection-coloured background.
 
 use super::dialogs::{Dialog, InputPurpose};
 use super::icons::{Icon, paint_icon};
@@ -24,10 +24,12 @@ pub enum TreeAction {
     NewFolder(Option<RelPath>),
 }
 
-const ROW_H: f32 = 34.0;
 const INDENT: f32 = 18.0;
-/// Note / folder name size in the list.
-const NAME_SIZE: f32 = 17.0;
+
+/// Row height for a name size (34px at the default 17pt).
+fn row_height(name_size: f32) -> f32 {
+    (name_size * 2.0).max(26.0)
+}
 
 impl AwezApp {
     pub(crate) fn tree_panel_ui(&mut self, ui: &mut Ui) {
@@ -88,13 +90,18 @@ impl AwezApp {
         selected: bool,
         warn: bool,
     ) -> egui::Response {
+        let name_size = self.settings.tree_font_size;
+        let row_h = row_height(name_size);
         let (rect, resp) =
-            ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+            ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
         if !ui.is_rect_visible(rect) {
             return resp;
         }
         let v = ui.visuals();
         let painter = ui.painter();
+        if selected {
+            painter.rect_filled(rect, 0.0, v.selection.bg_fill);
+        }
         painter.hline(
             rect.x_range(),
             rect.bottom() - 0.5,
@@ -105,7 +112,7 @@ impl AwezApp {
         );
         if selected {
             painter.rect_filled(
-                Rect::from_min_size(rect.min + vec2(0.0, 5.0), vec2(3.0, ROW_H - 10.0)),
+                Rect::from_min_size(rect.min + vec2(0.0, 5.0), vec2(3.0, row_h - 10.0)),
                 1.5,
                 theme::accent(),
             );
@@ -116,19 +123,26 @@ impl AwezApp {
                 pos2(x + 5.0, rect.center().y),
                 Align2::CENTER_CENTER,
                 if open { "⏷" } else { "⏵" },
-                FontId::proportional(12.0),
+                FontId::proportional((name_size * 0.7).max(10.0)),
                 v.weak_text_color(),
             );
         }
         x += 14.0;
+        let icon_size = (name_size + 2.0).max(14.0);
         paint_icon(
             ui,
             icon,
-            Rect::from_center_size(pos2(x + 9.0, rect.center().y), vec2(19.0, 19.0)),
+            Rect::from_center_size(
+                pos2(x + icon_size / 2.0, rect.center().y),
+                vec2(icon_size, icon_size),
+            ),
             true,
         );
-        x += 24.0;
-        let color = if selected {
+        x += icon_size + 5.0;
+        let color = if selected && v.dark_mode {
+            // Accent text would be hard to read on the dark selection fill.
+            v.strong_text_color()
+        } else if selected {
             theme::accent()
         } else if warn {
             theme::WARN
@@ -138,7 +152,7 @@ impl AwezApp {
             v.text_color()
         };
         let mut job =
-            LayoutJob::simple_singleline(name.to_string(), super::fonts::bold(NAME_SIZE), color);
+            LayoutJob::simple_singleline(name.to_string(), super::fonts::bold(name_size), color);
         job.wrap.max_width = (rect.right() - x - 4.0).max(10.0);
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
@@ -187,8 +201,9 @@ impl AwezApp {
             });
             if expanded {
                 if node.children.is_empty() {
+                    let size = self.settings.tree_font_size;
                     let (rect, _) = ui.allocate_exact_size(
-                        vec2(ui.available_width(), ROW_H - 6.0),
+                        vec2(ui.available_width(), row_height(size) - 6.0),
                         Sense::hover(),
                     );
                     ui.painter().text(
@@ -198,7 +213,7 @@ impl AwezApp {
                         ),
                         Align2::LEFT_CENTER,
                         t.empty_folder,
-                        FontId::proportional(15.0),
+                        FontId::proportional((size - 2.0).max(10.0)),
                         ui.visuals().weak_text_color(),
                     );
                 }

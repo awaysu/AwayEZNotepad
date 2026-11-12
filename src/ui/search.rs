@@ -239,7 +239,8 @@ impl AwezApp {
                         egui::pos2(rect.left() + 4.0, rect.center().y - galley.size().y / 2.0);
                     ui.painter().galley(pos, galley, text_color);
                     let resp = resp.on_hover_text(format!("{} — {}:{}", h.rel, h.line, h.col));
-                    if resp.clicked() {
+                    // Single or double click: open the note at that line.
+                    if resp.clicked() || resp.double_clicked() {
                         clicked = Some(i);
                     }
                 }

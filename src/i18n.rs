@@ -209,7 +209,8 @@ strings! {
     theme_system: "跟隨系統", "System";
     theme_light: "淺色", "Light";
     theme_dark: "深色", "Dark";
-    font_size: "字體大小：", "Font size:";
+    font_size: "編輯區字體大小：", "Editor font size:";
+    tree_font_size: "左側檔案列表字體大小：", "Note list font size:";
     line_numbers: "顯示行號", "Show line numbers";
     startup: "啟動時開啟：", "On startup open:";
     startup_todo: "代辦事項", "Todo";
@@ -259,9 +260,11 @@ strings! {
     internal_data: "內部資料（同步資料庫、垃圾桶）", "Internal data (sync db, trash)";
     font_in_use: "中文字型：", "CJK font: ";
     advanced: "進階", "Advanced";
-    scope: "Google Drive 權限範圍：", "Google Drive scope:";
-    scope_file: "drive.file（建議，只存取本程式建立的檔案）", "drive.file (recommended, only files this app creates)";
-    scope_full: "drive（完整存取，需 Google 嚴格審查）", "drive (full access, needs Google restricted-scope review)";
+    scope_note: "Google Drive 權限：只存取本程式建立的檔案（drive.file）", "Google Drive access: only files this app creates (drive.file)";
+    oauth_help: "教學：如何取得？", "Guide: how do I get these?";
+    oauth_help_title: "如何取得 OAuth Client ID 與 Secret", "Getting an OAuth Client ID and Secret";
+    oauth_help_body: "1. 開啟 https://console.cloud.google.com/ 並用 Google 帳號登入。\n\n2. 上方專案選單 → 新增專案（New Project），名稱例如 AwayEZNotepad → 建立。\n\n3. 左側選單「API 和服務」→「程式庫」（Library），搜尋「Google Drive API」→ 啟用（Enable）。\n\n4. 「API 和服務」→「OAuth 同意畫面」（或 Google Auth Platform）：\n   • 應用程式名稱填 AwayEZNotepad，並填入支援與聯絡 email。\n   • 目標對象（Audience）選「外部」（External）。\n   • 資料存取（Data Access）→ 新增範圍：https://www.googleapis.com/auth/drive.file\n   • 測試使用者（Test users）：加入要同步的 Google 帳號。\n\n5. 「API 和服務」→「憑證」（Credentials）→ 建立憑證 → OAuth 用戶端 ID\n   （或 Google Auth Platform →「用戶端」→ 建立用戶端）：\n   • 應用程式類型選「電腦版應用程式」（Desktop app），名稱自訂 → 建立。\n\n6. 建立完成後會顯示「用戶端 ID」（xxxx.apps.googleusercontent.com）與「用戶端密碼」（GOCSPX-…）。\n   分別複製貼到這裡的 Client ID 與 Client Secret 欄位 → 確定。\n\n7. 回到主畫面，按右上角同步狀態 →「使用 Google 登入」。\n\n提醒：\n• 用戶端類型不要選「網頁應用程式」，否則登入會出現 redirect_uri_mismatch。\n• 應用程式在「測試」狀態時，登入約 7 天會失效需重新登入；發布為「正式版」即可避免。\n• 多台電腦同步時，要用同一組 Client ID 與同一個 Google 帳號。", "1. Open https://console.cloud.google.com/ and sign in with your Google account.\n\n2. Project menu at the top → New Project, name it e.g. AwayEZNotepad → Create.\n\n3. APIs & Services → Library, search for \"Google Drive API\" → Enable.\n\n4. APIs & Services → OAuth consent screen (or Google Auth Platform):\n   • App name AwayEZNotepad, plus the support and contact email.\n   • Audience: External.\n   • Data Access → Add scope: https://www.googleapis.com/auth/drive.file\n   • Test users: add the Google accounts that will sync.\n\n5. APIs & Services → Credentials → Create credentials → OAuth client ID\n   (or Google Auth Platform → Clients → Create client):\n   • Application type: Desktop app, any name → Create.\n\n6. The result shows the Client ID (xxxx.apps.googleusercontent.com) and Client secret (GOCSPX-…).\n   Paste them into the Client ID and Client Secret fields here → OK.\n\n7. In the main window, click the sync status at the top right → Sign in with Google.\n\nNotes:\n• Do not create a \"Web application\" client, or sign-in fails with redirect_uri_mismatch.\n• While the app is in Testing, sign-in expires after about 7 days; publish it to Production to avoid that.\n• To sync between computers, use the same Client ID and the same Google account.";
+    open_console: "開啟 Google Cloud Console", "Open Google Cloud Console";
     color_scheme: "配色：", "Colour scheme:";
     scheme_blue: "淡藍色", "Light blue";
     scheme_red: "淡紅色", "Light red";

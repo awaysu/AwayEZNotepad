@@ -52,6 +52,8 @@ impl Page {
 pub struct SettingsDraft {
     pub s: Settings,
     pub page: Page,
+    /// The "how to get a Client ID" guide window is open.
+    pub oauth_help: bool,
 }
 
 const INTERVALS: [u32; 7] = [1, 2, 5, 10, 15, 30, 60];
@@ -69,6 +71,7 @@ pub fn reset_defaults(s: &mut Settings) {
     s.theme = d.theme;
     s.color_scheme = d.color_scheme;
     s.font_size = d.font_size;
+    s.tree_font_size = d.tree_font_size;
     s.word_wrap = d.word_wrap;
     s.show_line_numbers = d.show_line_numbers;
     s.startup_open = d.startup_open;
@@ -152,6 +155,7 @@ impl AwezApp {
         self.settings_ui = Some(SettingsDraft {
             s: self.settings.clone(),
             page: Page::Look,
+            oauth_help: false,
         });
     }
 
@@ -207,7 +211,9 @@ impl AwezApp {
                                     Page::Editor => editor_page(ui, t, &mut draft.s),
                                     Page::Files => self.files_page(ui, &mut draft.s),
                                     Page::Cloud => self.cloud_page(ui, &mut draft.s),
-                                    Page::Advanced => self.advanced_page(ui, &mut draft.s),
+                                    Page::Advanced => {
+                                        self.advanced_page(ui, &mut draft.s, &mut draft.oauth_help)
+                                    }
                                 });
                         },
                     );
@@ -228,6 +234,9 @@ impl AwezApp {
                     });
                 });
             });
+        if draft.oauth_help {
+            oauth_help_window(ctx, t, &mut draft.oauth_help);
+        }
         if apply {
             self.apply_settings(draft.s.clone());
         }
@@ -402,9 +411,13 @@ impl AwezApp {
         hint(ui, t.privacy_note);
     }
 
-    fn advanced_page(&mut self, ui: &mut Ui, s: &mut Settings) {
+    fn advanced_page(&mut self, ui: &mut Ui, s: &mut Settings, help: &mut bool) {
         let t = self.t();
         group(ui, t.grp_oauth, |ui| {
+            if ui.button(format!("❓ {}", t.oauth_help)).clicked() {
+                *help = true;
+            }
+            ui.add_space(2.0);
             ui.label(t.oauth_client);
             ui.add(
                 egui::TextEdit::singleline(&mut s.google.client_id).desired_width(f32::INFINITY),
@@ -415,11 +428,7 @@ impl AwezApp {
                     .desired_width(f32::INFINITY),
             );
             ui.add_space(4.0);
-            ui.label(t.scope);
-            let mut full = s.google.scope.trim() == "drive";
-            ui.radio_value(&mut full, false, t.scope_file);
-            ui.radio_value(&mut full, true, t.scope_full);
-            s.google.scope = if full { "drive".into() } else { String::new() };
+            hint(ui, t.scope_note);
         });
         group(ui, t.grp_other, |ui| {
             if ui.button(t.open_trash).clicked() {
@@ -478,6 +487,15 @@ fn editor_page(ui: &mut Ui, t: &crate::i18n::Strings, s: &mut Settings) {
                 .step_by(1.0),
             );
             ui.end_row();
+            ui.label(t.tree_font_size);
+            ui.add(
+                egui::Slider::new(
+                    &mut s.tree_font_size,
+                    crate::config::MIN_TREE_FONT..=crate::config::MAX_TREE_FONT,
+                )
+                .step_by(1.0),
+            );
+            ui.end_row();
         });
         ui.checkbox(&mut s.word_wrap, t.wrap);
         ui.checkbox(&mut s.show_line_numbers, t.line_numbers);
@@ -487,6 +505,42 @@ fn editor_page(ui: &mut Ui, t: &crate::i18n::Strings, s: &mut Settings) {
         ui.radio_value(&mut s.startup_open, StartupOpen::Todo, t.startup_todo);
         ui.radio_value(&mut s.startup_open, StartupOpen::LastNote, t.startup_last);
     });
+}
+
+/// Step-by-step guide to creating a Desktop OAuth client in Google Cloud.
+fn oauth_help_window(ctx: &egui::Context, t: &crate::i18n::Strings, shown: &mut bool) {
+    let mut close = false;
+    let max_h = (ctx.content_rect().height() - 160.0).max(200.0);
+    egui::Window::new(t.oauth_help_title)
+        .open(shown)
+        .collapsible(false)
+        .resizable(false)
+        .default_width(560.0)
+        .pivot(Align2::CENTER_CENTER)
+        .default_pos(ctx.content_rect().center())
+        .show(ctx, |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(max_h)
+                .show(ui, |ui| {
+                    ui.set_width(540.0);
+                    ui.add(egui::Label::new(t.oauth_help_body).selectable(true).wrap());
+                });
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button(t.open_console).clicked() {
+                    let _ =
+                        open::that_detached("https://console.cloud.google.com/apis/credentials");
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(t.close).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        });
+    if close {
+        *shown = false;
+    }
 }
 
 #[cfg(test)]

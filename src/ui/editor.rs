@@ -236,6 +236,14 @@ impl AwezApp {
         // caret on *any* button press, including the right click that opens the
         // context menu, which would leave "Copy" disabled.
         let prev_sel = super::edit_menu::selection(&ctx, editor_id);
+        // Select + scroll to a search hit (or restore cursor after reload).
+        // Handled inside the scroll area: a scroll request made after the
+        // area has finished for this frame would be dropped.
+        let pending = self.editor.pending_select.take().map(|(start, len)| {
+            let total = d.text.chars().count();
+            let start = start.min(total);
+            (start, (start + len).min(total))
+        });
         let mut out_state = None;
         egui::ScrollArea::both()
             .id_salt(("editor_scroll", d.rel.key()))
@@ -292,6 +300,20 @@ impl AwezApp {
                 };
                 if d.editing && output.response.changed() {
                     d.dirty = true;
+                }
+                if let Some((start, end)) = pending {
+                    let mut state = output.state.clone();
+                    state.cursor.set_char_range(Some(CCursorRange::two(
+                        CCursor::new(start),
+                        CCursor::new(end),
+                    )));
+                    state.store(ui.ctx(), output.response.id);
+                    // Put the line in the vertical middle of the editor.
+                    let row = output
+                        .galley
+                        .pos_from_cursor(CCursor::new(start))
+                        .translate(output.galley_pos.to_vec2());
+                    ui.scroll_to_rect(row, Some(Align::Center));
                 }
 
                 // Line numbers in the left margin.
@@ -385,22 +407,7 @@ impl AwezApp {
         if std::mem::take(&mut self.editor.focus) {
             output.response.request_focus();
         }
-        // Select + scroll to a search hit (or restore cursor after reload).
-        if let Some((start, len)) = self.editor.pending_select.take() {
-            let total = self.doc.as_ref().unwrap().text.chars().count();
-            let start = start.min(total);
-            let end = (start + len).min(total);
-            let mut state = output.state.clone();
-            state.cursor.set_char_range(Some(CCursorRange::two(
-                CCursor::new(start),
-                CCursor::new(end),
-            )));
-            state.store(&ctx, output.response.id);
-            let rect = output
-                .galley
-                .pos_from_cursor(CCursor::new(start))
-                .translate(output.galley_pos.to_vec2());
-            ui.scroll_to_rect(rect.expand(30.0), Some(Align::Center));
+        if let Some((start, _)) = pending {
             output.response.request_focus();
             let (l, c) = line_col(&self.doc.as_ref().unwrap().text, start);
             self.editor.cursor_char = start;
@@ -810,6 +817,66 @@ mod wheel_zoom_tests {
 }
 
 #[cfg(test)]
+mod jump_tests {
+    use super::EDITOR_ID;
+    use crate::app::AwezApp;
+    use crate::config::{AppPaths, Settings};
+    use crate::notes::RelPath;
+    use egui::{Id, Vec2};
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    /// Opening a search hit far down a note scrolls its line to the
+    /// vertical middle of the editor and puts the cursor on it.
+    #[test]
+    fn search_hit_line_is_centered() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut paths =
+            AppPaths::with_roots(dir.path().join("config.toml"), dir.path().to_path_buf());
+        let settings = Settings::default();
+        paths.apply_settings(&settings);
+        paths.ensure_dirs().unwrap();
+        std::fs::write(paths.notes_dir.join("start.txt"), "todo").unwrap();
+        let text: String = (1..=300)
+            .map(|i| {
+                if i == 200 {
+                    "TARGET line\n".to_string()
+                } else {
+                    format!("line {i}\n")
+                }
+            })
+            .collect();
+        let offset = text[..text.find("TARGET").unwrap()].chars().count();
+        std::fs::write(paths.notes_dir.join("long.txt"), &text).unwrap();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(Vec2::new(1200.0, 700.0))
+            .build_eframe(|cc| AwezApp::new(cc, paths, settings));
+        h.run();
+        let rel = RelPath::parse("long.txt").unwrap();
+        h.state_mut().request_open(rel, Some((offset, 6)));
+        h.run();
+        assert_eq!(h.state().editor.line, 200);
+        let view = h
+            .ctx
+            .read_response(Id::new(EDITOR_ID))
+            .unwrap()
+            .interact_rect;
+        let row = h
+            .query_all_by_role(egui::accesskit::Role::TextRun)
+            .find(|n| {
+                n.accesskit_node()
+                    .value()
+                    .is_some_and(|v| v.starts_with("TARGET"))
+            })
+            .expect("target row laid out")
+            .rect();
+        assert!(
+            (row.center().y - view.center().y).abs() < 30.0,
+            "row {row:?} not centered in {view:?}"
+        );
+    }
+}
+
+#[cfg(test)]
 mod screenshot {
     use crate::app::AwezApp;
     use crate::config::{AppPaths, Settings};
@@ -861,6 +928,12 @@ mod screenshot {
             })));
         }
         h.run();
+        if name != "about" {
+            // Show a selected row in the note list.
+            let rel = crate::notes::RelPath::parse("會議記錄.txt").unwrap();
+            h.state_mut().request_open(rel, None);
+            h.run();
+        }
         let img = h.render().unwrap();
         img.save(format!(
             "{}/target/screenshot-{name}.png",
