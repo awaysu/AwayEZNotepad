@@ -49,7 +49,12 @@ fn main() -> eframe::Result<()> {
         }
     };
 
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).ok();
+    // macOS: the default (empty) icon keeps the one in the .app bundle, which has Apple's margins.
+    let icon = if cfg!(target_os = "macos") {
+        Some(egui::IconData::default())
+    } else {
+        eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).ok()
+    };
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("AwayEZNotepad")
         .with_app_id("AwayEZNotepad")
